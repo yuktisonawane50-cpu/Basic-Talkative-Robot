@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChaoChao — 3D AI Robot Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg-dark: #060913;
+      --panel-bg: rgba(10, 16, 32, 0.72);
+      --panel-border: rgba(56, 189, 248, 0.22);
+      --neon-cyan: #22d3ee;
+      --neon-violet: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    #scene-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* Custom subtle scrollbar */
+    .thin-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.35);
+      border-radius: 999px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.35);
+      border-radius: 999px;
+    }
+
+    @keyframes pulseRing {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.18); opacity: 0.35; }
+    }
+
+    .mic-listening {
+      animation: pulseRing 1.3s ease-in-out infinite;
+    }
+
+    .eq-bar {
+      transform-origin: bottom;
+      transition: height 0.08s ease;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="canvas-wrap">
+    <canvas id="scene-canvas"></canvas>
+  </div>
+
+  <!-- Top HUD Bar -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+      <div class="relative flex items-center justify-center w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/40">
+        <svg class="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="7" width="16" height="12" rx="4" />
+          <path d="M12 3v4" />
+          <circle cx="9" cy="13" r="1.5" fill="currentColor" />
+          <circle cx="15" cy="13" r="1.5" fill="currentColor" />
+          <path d="M9 16.5h6" />
+        </svg>
+        <span id="status-dot" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white">ChaoChao</h1>
+          <span id="state-badge" class="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">IDLE</span>
+          <span id="expr-badge" class="hidden sm:inline-flex text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-400/30">HAPPY</span>
+        </div>
+        <p class="text-[11px] text-slate-400">3D Articulated AI Companion • Yukti Edition</p>
+      </div>
+    </div>
+
+    <!-- Language Selector & Utility Controls -->
+    <div class="glass-panel rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+      <label for="lang-select" class="sr-only">Language</label>
+      <select id="lang-select" class="bg-slate-900/80 text-slate-100 text-xs font-medium rounded-xl px-2.5 py-1.5 border border-slate-700/80 focus:outline-none focus:border-cyan-400 cursor-pointer">
+        <option value="en-US">🇺🇸 English</option>
+        <option value="hi-IN">🇮🇳 हिन्दी (Hindi)</option>
+        <option value="ko-KR">🇰🇷 한국어 (Korean)</option>
+        <option value="es-ES">🇪🇸 Español</option>
+        <option value="ja-JP">🇯🇵 日本語</option>
+      </select>
+
+      <button id="btn-settings" title="AI Settings (Optional Gemini API)" class="p-2 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-slate-200 border border-slate-700/60 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+
+      <button id="btn-code" title="Code Architecture & Exporter" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-xs font-medium border border-cyan-400/35 flex items-center gap-1.5 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="16 18 22 12 16 6" />
+          <polyline points="8 6 2 12 8 18" />
+        </svg>
+        <span class="hidden sm:inline">Code</span>
+      </button>
+
+      <button id="btn-reset-cam" title="Reset Camera" class="p-2 rounded-xl bg-slate-800/70 hover:bg-slate-700/80 text-slate-200 border border-slate-700/60 transition cursor-pointer">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Toast / Status Banner -->
+  <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-full px-4 py-1.5 text-xs text-cyan-200 border border-cyan-400/40 opacity-0 pointer-events-none transition-opacity duration-300">
+    Hi Yukti, I am your ChaoChao!
+  </div>
+
+  <!-- Optional Settings Drawer -->
+  <aside id="settings-drawer" class="hidden fixed top-20 right-3 z-30 w-80 max-w-[calc(100vw-1.5rem)] glass-panel rounded-2xl p-4 space-y-3">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-semibold text-white">Gemini AI Settings</h2>
+      <button id="close-settings" class="text-slate-400 hover:text-white text-sm px-1.5 cursor-pointer">✕</button>
+    </div>
+    <p class="text-xs text-slate-400 leading-relaxed">
+      ChaoChao runs with a built-in 5-language smart engine. Optionally add a Gemini API key for live LLM replies.
+    </p>
+    <div class="space-y-1.5">
+      <label for="gemini-key-input" class="text-[11px] font-medium text-slate-300">Gemini API Key (Session Only)</label>
+      <input id="gemini-key-input" type="password" placeholder="AIza..." class="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400" />
+    </div>
+    <div class="flex items-center justify-between pt-1">
+      <button id="clear-key-btn" class="text-xs text-rose-300 hover:text-rose-200 cursor-pointer">Clear Key</button>
+      <button id="save-key-btn" class="px-3 py-1.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-100 text-xs font-medium cursor-pointer">Save</button>
+    </div>
+  </aside>
+
+  <!-- Collapsible Code Viewer / Exporter Drawer -->
+  <aside id="code-drawer" class="hidden fixed top-20 right-3 bottom-24 z-30 w-[520px] max-w-[calc(100vw-1.5rem)] glass-panel rounded-2xl flex flex-col overflow-hidden">
+    <div class="px-4 py-3 border-b border-slate-700/70 flex items-center justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold text-white">ChaoChao Architecture & Source</h2>
+        <p class="text-[11px] text-slate-400">Kinematics, expressions, multi-language TTS & export</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="copy-code-btn" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-medium cursor-pointer">Copy HTML</button>
+        <button id="download-code-btn" class="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-purple-200 text-xs font-medium cursor-pointer">Download</button>
+        <button id="close-code" class="text-slate-400 hover:text-white text-sm px-1.5 cursor-pointer">✕</button>
+      </div>
+    </div>
+    <div id="code-viewer" class="flex-1 overflow-auto thin-scroll p-3.5 text-[11px] leading-relaxed text-cyan-100/90 bg-slate-950/75 font-mono whitespace-pre"></div>
+  </aside>
+
+  <!-- Bottom Interactive Dock: Quick Actions + Chat & Voice -->
+  <section class="fixed bottom-3 left-3 right-3 z-20 flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-2.5 pointer-events-none">
+    <!-- Quick Animation & Greeting Triggers -->
+    <div class="glass-panel rounded-2xl p-2 flex items-center gap-1.5 overflow-x-auto thin-scroll pointer-events-auto lg:max-w-[560px]">
+      <button data-action="greet" class="action-btn shrink-0 px-3 py-2 rounded-xl bg-gradient-to-r from-cyan-500/25 to-purple-500/25 hover:from-cyan-500/35 hover:to-purple-500/35 border border-cyan-400/40 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
+        <span>✨</span> Greet Yukti
+      </button>
+      <button data-action="walk" class="action-btn shrink-0 px-3 py-2 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/70 text-slate-100 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+        <span>🚶</span> Walk
+      </button>
+      <button data-action="wave" class="action-btn shrink-0 px-3 py-2 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/70 text-slate-100 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+        <span>👋</span> Wave
+      </button>
+      <button data-action="dance" class="action-btn shrink-0 px-3 py-2 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/70 text-slate-100 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+        <span>🕺</span> Dance
+      </button>
+      <button data-action="idle" class="action-btn shrink-0 px-3 py-2 rounded-xl bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/70 text-slate-100 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer">
+        <span>🧘</span> Idle
+      </button>
+    </div>
+
+    <!-- Chat & Voice Assistant Card -->
+    <div class="glass-panel rounded-2xl w-full lg:w-[440px] pointer-events-auto overflow-hidden flex flex-col">
+      <!-- Mini Lip-Sync Equalizer & Transcript Toggle -->
+      <div class="px-3 py-1.5 border-b border-slate-700/60 flex items-center justify-between text-[11px] text-slate-300">
+        <div class="flex items-center gap-2">
+          <span class="text-cyan-300 font-medium">ChaoChao Link</span>
+          <div id="eq-bars" class="flex items-end gap-0.5 h-3.5">
+            <span class="eq-bar w-1 h-1 rounded-full bg-cyan-400"></span>
+            <span class="eq-bar w-1 h-1.5 rounded-full bg-cyan-300"></span>
+            <span class="eq-bar w-1 h-1 rounded-full bg-purple-400"></span>
+            <span class="eq-bar w-1 h-2 rounded-full bg-cyan-300"></span>
+            <span class="eq-bar w-1 h-1 rounded-full bg-cyan-400"></span>
+          </div>
+        </div>
+        <button id="toggle-chat-history" class="text-[11px] text-slate-400 hover:text-cyan-300 cursor-pointer">Hide Log</button>
+      </div>
+
+      <!-- Messages -->
+      <div id="chat-log" class="max-h-36 overflow-y-auto thin-scroll px-3 py-2 space-y-2 text-xs"></div>
+
+      <!-- Input Row -->
+      <form id="chat-form" class="p-2 border-t border-slate-700/60 flex items-center gap-1.5 bg-slate-950/45">
+        <button id="mic-btn" type="button" title="Voice Assistant (Speech Recognition)" class="relative p-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-cyan-300 border border-cyan-500/35 transition cursor-pointer shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="23" />
+            <line x1="8" y1="23" x2="16" y2="23" />
+          </svg>
+        </button>
+        <input id="chat-input" type="text" autocomplete="off" placeholder="Ask ChaoChao anything..." class="flex-1 bg-slate-900/90 text-white placeholder-slate-400 text-xs rounded-xl px-3 py-2.5 border border-slate-700/80 focus:outline-none focus:border-cyan-400" />
+        <button type="submit" class="px-3.5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition cursor-pointer shrink-0">
+          Send
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. MULTI-LANGUAGE DICTIONARY & SMART RESPONSE ENGINE
+      // =========================================================================
+      const LOCALES = {
+        'en-US': {
+          name: 'English',
+          greetingYukti: 'Hi Yukti, I am your ChaoChao! How can I help you today?',
+          walkMsg: 'Engaging human-like walking gait. Watch my stride, Yukti!',
+          waveMsg: 'Hello Yukti! Waving my circuits your way.',
+          danceMsg: 'Dance mode activated! Rhythm synced for Yukti.',
+          idleMsg: 'Returning to calm standby mode.',
+          listening: 'Listening to you, Yukti...',
+          thinking: 'Processing neural pathways...',
+          fallback: [
+            'I am right here with you, Yukti. Ask me to walk, wave, dance, or answer a question!',
+            'My AI halo is humming at full clarity. What should ChaoChao do next?'
+          ],
+          qa: {
+            who: 'I am ChaoChao, your personal 3D AI robot companion, built to assist and cheer you up, Yukti.',
+            hello: 'Hi Yukti, I am your ChaoChao! Always ready for an adventure.',
+            dance: 'Dance mode activated! Rhythm synced for Yukti.',
+            walk: 'Engaging human-like walking gait. Watch my stride, Yukti!',
+            wave: 'Hello Yukti! Waving my circuits your way.'
+          }
+        },
+        'hi-IN': {
+          name: 'Hindi',
+          greetingYukti: 'Hi Yukti, I am your ChaoChao! नमस्ते युक्ति, मैं आपका चाओचाओ हूँ।',
+          walkMsg: 'मानव जैसी चाल शुरू हो गई है, युक्ति!',
+          waveMsg: 'नमस्ते युक्ति! मैं हाथ हिला रहा हूँ।',
+          danceMsg: 'डांस मोड शुरू! युक्ति के लिए रिदम तैयार है।',
+          idleMsg: 'शांत स्टैंडबाय मोड में वापस।',
+          listening: 'सुन रहा हूँ, युक्ति...',
+          thinking: 'सोच रहा हूँ...',
+          fallback: [
+            'मैं यहाँ हूँ युक्ति! मुझसे चलने, हाथ हिलाने या डांस करने को कहें।',
+            'चाओचाओ तैयार है, युक्ति। बताइए मैं क्या मदद करूँ?'
+          ],
+          qa: {
+            who: 'Hi Yukti, I am your ChaoChao! मैं आपका 3D AI रोबोट साथी हूँ।',
+            hello: 'Hi Yukti, I am your ChaoChao! कैसे हैं आप?',
+            dance: 'डांस मोड शुरू! युक्ति के लिए रिदम तैयार है।',
+            walk: 'मानव जैसी चाल शुरू हो गई है, युक्ति!',
+            wave: 'नमस्ते युक्ति! मैं हाथ हिला रहा हूँ।'
+          }
+        },
+        'ko-KR': {
+          name: 'Korean',
+          greetingYukti: 'Hi Yukti, I am your ChaoChao! 유크티, 안녕! 나는 너의 차오차오야.',
+          walkMsg: '인간형 보행 모드를 시작할게, 유크티!',
+          waveMsg: '안녕 유크티! 손 흔들고 있어.',
+          danceMsg: '댄스 모드 시작! 유크티를 위한 리듬이야.',
+          idleMsg: '대기 모드로 돌아갑니다.',
+          listening: '듣고 있어요, 유크티...',
+          thinking: '생각 중...',
+          fallback: [
+            '항상 유크티 곁에 있어. 걷기, 인사, 춤을 요청해 봐!',
+            '차오차오 준비 완료! 무엇을 도와줄까?'
+          ],
+          qa: {
+            who: 'Hi Yukti, I am your ChaoChao! 나는 너의 3D AI 로봇 친구야.',
+            hello: 'Hi Yukti, I am your ChaoChao! 오늘 기분 어때?',
+            dance: '댄스 모드 시작! 유크티를 위한 리듬이야.',
+            walk: '인간형 보행 모드를 시작할게, 유크티!',
+            wave: '안녕 유크티! 손 흔들고 있어.'
+          }
+        },
+        'es-ES': {
+          name: 'Spanish',
+          greetingYukti: 'Hi Yukti, I am your ChaoChao! ¡Hola Yukti, soy tu ChaoChao!',
+          walkMsg: 'Activando caminata humana. ¡Mira mi paso, Yukti!',
+          waveMsg: '¡Hola Yukti! Te estoy saludando con la mano.',
+          danceMsg: '¡Modo baile activado! Ritmo listo para Yukti.',
+          idleMsg: 'Volviendo al modo de espera.',
+          listening: 'Te escucho, Yukti...',
+          thinking: 'Procesando...',
+          fallback: [
+            'Estoy aquí contigo, Yukti. ¡Pídeme caminar, saludar o bailar!',
+            'ChaoChao listo. ¿En qué te ayudo hoy?'
+          ],
+          qa: {
+            who: 'Hi Yukti, I am your ChaoChao! Soy tu compañero robot 3D con IA.',
+            hello: 'Hi Yukti, I am your ChaoChao! ¿Cómo estás hoy?',
+            dance: '¡Modo baile activado! Ritmo listo para Yukti.',
+            walk: 'Activando caminata humana. ¡Mira mi paso, Yukti!',
+            wave: '¡Hola Yukti! Te estoy saludando con la mano.'
+          }
+        },
+        'ja-JP': {
+          name: 'Japanese',
+          greetingYukti: 'Hi Yukti, I am your ChaoChao! ユクティ、こんにちは！あなたのチャオチャオだよ。',
+          walkMsg: '人間らしい歩行モードを開始するよ、ユクティ！',
+          waveMsg: 'やあユクティ！手を振っているよ。',
+          danceMsg: 'ダンスモード起動！ユクティのために踊るよ。',
+          idleMsg: '待機モードに戻ります。',
+          listening: '聞いているよ、ユクティ...',
+          thinking: '思考中...',
+          fallback: [
+            'いつでもユクティのそばにいるよ。歩く、手を振る、ダンスを試してみてね！',
+            'チャオチャオ準備完了！何か手伝おうか？'
+          ],
+          qa: {
+            who: 'Hi Yukti, I am your ChaoChao! 君の3D AIロボットアシスタントだよ。',
+            hello: 'Hi Yukti, I am your ChaoChao! 今日もいい日にしようね。',
+            dance: 'ダンスモード起動！ユクティのために踊るよ。',
+            walk: '人間らしい歩行モードを開始するよ、ユクティ！',
+            wave: 'やあユクティ！手を振っているよ。'
+          }
+        }
+      };
+
+      let currentLang = 'en-US';
+      let geminiApiKey = '';
+
+      // DOM References
+      const canvas = document.getElementById('scene-canvas');
+      const wrap = document.getElementById('canvas-wrap');
+      const langSelect = document.getElementById('lang-select');
+      const stateBadge = document.getElementById('state-badge');
+      const exprBadge = document.getElementById('expr-badge');
+      const statusDot = document.getElementById('status-dot');
+      const toastBanner = document.getElementById('toast-banner');
+      const chatLog = document.getElementById('chat-log');
+      const chatForm = document.getElementById('chat-form');
+      const chatInput = document.getElementById('chat-input');
+      const micBtn = document.getElementById('mic-btn');
+      const eqBars = Array.from(document.querySelectorAll('#eq-bars .eq-bar'));
+      const toggleChatBtn = document.getElementById('toggle-chat-history');
+
+      const settingsDrawer = document.getElementById('settings-drawer');
+      const codeDrawer = document.getElementById('code-drawer');
+      const codeViewer = document.getElementById('code-viewer');
+
+      // =========================================================================
+      // 2. THREE.JS SCENE, ENVIRONMENT & ARTICULATED HUMANOID ROBOT ('ChaoChao')
+      // =========================================================================
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x060913);
+      scene.fog = new THREE.FogExp2(0x060913, 0.042);
+
+      const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
+      const defaultCamPos = new THREE.Vector3(0, 1.65, 5.2);
+      const defaultCamTarget = new THREE.Vector3(0, 1.05, 0);
+      camera.position.copy(defaultCamPos);
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+
+      // Orbit-like interactive camera state (mouse + touch)
+      const orbit = {
+        active: false,
+        lastX: 0,
+        lastY: 0,
+        theta: 0.25,
+        phi: 1.38,
+        radius: 5.2,
+        target: defaultCamTarget.clone()
+      };
+
+      function updateCameraFromOrbit() {
+        orbit.phi = Math.max(0.45, Math.min(1.62, orbit.phi));
+        orbit.radius = Math.max(2.6, Math.min(9.5, orbit.radius));
+        const sinPhi = Math.sin(orbit.phi);
+        camera.position.set(
+          orbit.target.x + orbit.radius * sinPhi * Math.sin(orbit.theta),
+          orbit.target.y + orbit.radius * Math.cos(orbit.phi),
+          orbit.target.z + orbit.radius * sinPhi * Math.cos(orbit.theta)
+        );
+        camera.lookAt(orbit.target);
+      }
+      updateCameraFromOrbit();
+
+      wrap.addEventListener('pointerdown', (e) => {
+        orbit.active = true;
+        orbit.lastX = e.clientX;
+        orbit.lastY = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!orbit.active) return;
+        const dx = e.clientX - orbit.lastX;
+        const dy = e.clientY - orbit.lastY;
+        orbit.lastX = e.clientX;
+        orbit.lastY = e.clientY;
+        orbit.theta -= dx * 0.0075;
+        orbit.phi -= dy * 0.0065;
+        updateCameraFromOrbit();
+      });
+      window.addEventListener('pointerup', () => { orbit.active = false; });
+      wrap.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        orbit.radius += e.deltaY * 0.004;
+        updateCameraFromOrbit();
+      }, { passive: false });
+
+      // Lighting
+      const ambientLight = new THREE.HemisphereLight(0x7dd3fc, 0x1e1b4b, 0.9);
+      scene.add(ambientLight);
+
+      const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.8);
+      keyLight.position.set(4, 7, 5);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 22;
+      const d = 4.5;
+      keyLight.shadow.camera.left = -d;
+      keyLight.shadow.camera.right = d;
+      keyLight.shadow.camera.top = d;
+      keyLight.shadow.camera.bottom = -d;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.PointLight(0xa855f7, 2.2, 14);
+      rimLight.position.set(-3.2, 2.4, -2.5);
+      scene.add(rimLight);
+
+      const cyanAccent = new THREE.PointLight(0x22d3ee, 1.8, 12);
+      cyanAccent.position.set(2.8, 1.3, 2.2);
+      scene.add(cyanAccent);
+
+      // Futuristic Neon Grid Floor
+      const gridHelper = new THREE.GridHelper(36, 36, 0x22d3ee, 0x1e293b);
+      gridHelper.position.y = 0;
+      gridHelper.material.transparent = true;
+      gridHelper.material.opacity = 0.42;
+      scene.add(gridHelper);
+
+      const floorDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(2.2, 48),
+        new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.08, side: THREE.DoubleSide })
+      );
+      floorDisc.rotation.x = -Math.PI / 2;
+      floorDisc.position.y = 0.004;
+      scene.add(floorDisc);
+
+      // Grounded Soft Shadow Blob
+      const shadowCanvas = document.createElement('canvas');
+      shadowCanvas.width = 128;
+      shadowCanvas.height = 128;
+      const sCtx = shadowCanvas.getContext('2d');
+      const grad = sCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+      grad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+      grad.addColorStop(0.55, 'rgba(8, 145, 178, 0.22)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, 128, 128);
+      const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+      const robotShadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.5, 1.5),
+        new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+      );
+      robotShadow.rotation.x = -Math.PI / 2;
+      robotShadow.position.y = 0.012;
+      scene.add(robotShadow);
+
+      // Volumetric-style Glowing Particles
+      const particleCount = 420;
+      const particlePositions = new Float32Array(particleCount * 3);
+      for (let i = 0; i < particleCount; i++) {
+        particlePositions[i * 3] = (Math.random() - 0.5) * 20;
+        particlePositions[i * 3 + 1] = Math.random() * 7 + 0.2;
+        particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 20;
+      }
+      const particleGeo = new THREE.BufferGeometry();
+      particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+      const particleMat = new THREE.PointsMaterial({
+        color: 0x38bdf8,
+        size: 0.075,
+        transparent: true,
+        opacity: 0.7,
+        blending: THREE.AdditiveBlending
+      });
+      const particles = new THREE.Points(particleGeo, particleMat);
+      scene.add(particles);
+
+      // Materials for ChaoChao
+      const armorMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        metalness: 0.55,
+        roughness: 0.25
+      });
+      const darkJointMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.7,
+        roughness: 0.4
+      });
+      const visorMat = new THREE.MeshStandardMaterial({
+        color: 0x070d19,
+        metalness: 0.9,
+        roughness: 0.1
+      });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xa855f7,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide
+      });
+
+      // Robot Root Group
+      const robot = new THREE.Group();
+      scene.add(robot);
+
+      // Pelvis / Hips Pivot (height ~0.95m)
+      const pelvis = new THREE.Group();
+      pelvis.position.set(0, 0.96, 0);
+      robot.add(pelvis);
+
+      const pelvisMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.19, 0.18, 24), darkJointMat);
+      pelvisMesh.castShadow = true;
+      pelvis.add(pelvisMesh);
+
+      // Torso Pivot
+      const torso = new THREE.Group();
+      torso.position.set(0, 0.1, 0);
+      pelvis.add(torso);
+
+      const chestMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.23, 0.56, 28), armorMat);
+      chestMesh.position.y = 0.29;
+      chestMesh.scale.set(1.08, 1, 0.76);
+      chestMesh.castShadow = true;
+      torso.add(chestMesh);
+
+      // Glowing Chest Core
+      const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 12, 32), coreMat);
+      coreRing.position.set(0, 0.34, 0.23);
+      torso.add(coreRing);
+
+      const coreGlow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 16), eyeMat);
+      coreGlow.position.set(0, 0.34, 0.22);
+      torso.add(coreGlow);
+
+      // Neck & Head Pivot
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.59, 0);
+      torso.add(neck);
+
+      const neckCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.12, 16), darkJointMat);
+      neckCyl.position.y = 0.05;
+      neck.add(neckCyl);
+
+      const head = new THREE.Group();
+      head.position.set(0, 0.12, 0);
+      neck.add(head);
+
+      const headShell = new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 24), armorMat);
+      headShell.scale.set(1.08, 0.96, 1.02);
+      headShell.position.y = 0.19;
+      headShell.castShadow = true;
+      head.add(headShell);
+
+      // Face Visor
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.21, 0.12), visorMat);
+      visor.position.set(0, 0.19, 0.195);
+      head.add(visor);
+
+      // Expressive Eyes (Left & Right)
+      const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.03), eyeMat);
+      leftEye.position.set(-0.095, 0.22, 0.25);
+      head.add(leftEye);
+
+      const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.03), eyeMat);
+      rightEye.position.set(0.095, 0.22, 0.25);
+      head.add(rightEye);
+
+      // Animated Mouth / Equalizer Bars
+      const mouthGroup = new THREE.Group();
+      mouthGroup.position.set(0, 0.135, 0.25);
+      head.add(mouthGroup);
+
+      const mouthBars = [];
+      for (let i = -2; i <= 2; i++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.022, 0.02), eyeMat);
+        bar.position.x = i * 0.036;
+        mouthGroup.add(bar);
+        mouthBars.push(bar);
+      }
+
+      // AI Brain / Halo Rings around Head
+      const haloGroup = new THREE.Group();
+      haloGroup.position.set(0, 0.24, 0);
+      head.add(haloGroup);
+
+      const haloOuter = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.012, 12, 64), haloMat);
+      haloOuter.rotation.x = Math.PI * 0.42;
+      haloGroup.add(haloOuter);
+
+      const haloInner = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.01, 12, 64), coreMat);
+      haloInner.rotation.y = Math.PI * 0.25;
+      haloGroup.add(haloInner);
+
+      // Helper to build articulated limb
+      function buildArm(side) {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(side * 0.37, 0.5, 0);
+        torso.add(shoulder);
+
+        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 18), darkJointMat);
+        pauldron.castShadow = true;
+        shoulder.add(pauldron);
+
+        const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.062, 0.31, 16), armorMat);
+        upperArm.position.y = -0.17;
+        upperArm.castShadow = true;
+        shoulder.add(upperArm);
+
+        const elbow = new THREE.Group();
+        elbow.position.set(0, -0.34, 0);
+        shoulder.add(elbow);
+
+        const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 14), darkJointMat);
+        elbow.add(elbowJoint);
+
+        const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.28, 16), armorMat);
+        forearm.position.y = -0.15;
+        forearm.castShadow = true;
+        elbow.add(forearm);
+
+        const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.1, 0.07), darkJointMat);
+        hand.position.y = -0.32;
+        elbow.add(hand);
+
+        return { shoulder, elbow, hand };
+      }
+
+      function buildLeg(side) {
+        const hip = new THREE.Group();
+        hip.position.set(side * 0.135, -0.05, 0);
+        pelvis.add(hip);
+
+        const hipJoint = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 16), darkJointMat);
+        hip.add(hipJoint);
+
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.072, 0.42, 18), armorMat);
+        thigh.position.y = -0.22;
+        thigh.castShadow = true;
+        hip.add(thigh);
+
+        const knee = new THREE.Group();
+        knee.position.set(0, -0.44, 0);
+        hip.add(knee);
+
+        const kneeJoint = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 14), darkJointMat);
+        knee.add(kneeJoint);
+
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.055, 0.41, 18), armorMat);
+        shin.position.y = -0.21;
+        shin.castShadow = true;
+        knee.add(shin);
+
+        const ankle = new THREE.Group();
+        ankle.position.set(0, -0.43, 0);
+        knee.add(ankle);
+
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.075, 0.25), darkJointMat);
+        foot.position.set(0, -0.04, 0.055);
+        foot.castShadow = true;
+        ankle.add(foot);
+
+        return { hip, knee, ankle };
+      }
+
+      const leftArm = buildArm(-1);
+      const rightArm = buildArm(1);
+      const leftLeg = buildLeg(-1);
+      const rightLeg = buildLeg(1);
+
+      // =========================================================================
+      // 3. ANIMATION, EXPRESSION & LIP-SYNC STATE MACHINE
+      // =========================================================================
+      const animState = {
+        mode: 'idle', // 'idle' | 'walk' | 'wave' | 'dance'
+        expression: 'happy', // 'happy' | 'listening' | 'thinking' | 'speaking'
+        speaking: false,
+        blinkTimer: 2.5,
+        blinkProgress: 0,
+        gaitPhase: 0,
+        modeTimer: 0,
+        walkDistance: 0
+      };
+
+      function setMode(mode) {
+        animState.mode = mode;
+        animState.modeTimer = 0;
+        stateBadge.textContent = mode.toUpperCase();
+      }
+
+      function setExpression(expr) {
+        animState.expression = expr;
+        exprBadge.textContent = expr.toUpperCase();
+
+        if (expr === 'listening') {
+          eyeMat.color.setHex(0x34d399);
+          haloMat.color.setHex(0x10b981);
+          statusDot.className = 'absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] mic-listening';
+        } else if (expr === 'thinking') {
+          eyeMat.color.setHex(0xc084fc);
+          haloMat.color.setHex(0xa855f7);
+          statusDot.className = 'absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]';
+        } else if (expr === 'speaking') {
+          eyeMat.color.setHex(0x22d3ee);
+          haloMat.color.setHex(0x38bdf8);
+          statusDot.className = 'absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]';
+        } else {
+          eyeMat.color.setHex(0x22d3ee);
+          haloMat.color.setHex(0xa855f7);
+          statusDot.className = 'absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+        }
+      }
+
+      function showToast(text) {
+        toastBanner.textContent = text;
+        toastBanner.classList.remove('opacity-0');
+        toastBanner.classList.add('opacity-100');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => {
+          toastBanner.classList.remove('opacity-100');
+          toastBanner.classList.add('opacity-0');
+        }, 2800);
+      }
+
+      function appendMessage(role, text) {
+        const div = document.createElement('div');
+        div.className = role === 'user'
+          ? 'ml-auto max-w-[85%] rounded-xl px-3 py-1.5 bg-cyan-500/20 border border-cyan-400/35 text-cyan-100'
+          : 'mr-auto max-w-[88%] rounded-xl px-3 py-1.5 bg-slate-800/80 border border-slate-700/70 text-slate-100';
+        div.textContent = text;
+        chatLog.appendChild(div);
+        chatLog.scrollTop = chatLog.scrollHeight;
+      }
+
+      // Speech Synthesis + Fallback Lip-Sync
+      let fallbackSpeakTimer = null;
+      function speakText(text, onDone) {
+        clearTimeout(fallbackSpeakTimer);
+        animState.speaking = true;
+        setExpression('speaking');
+
+        const finish = () => {
+          animState.speaking = false;
+          eqBars.forEach((b) => { b.style.height = '4px'; });
+          if (animState.expression === 'speaking') setExpression('happy');
+          if (typeof onDone === 'function') onDone();
+        };
+
+        if ('speechSynthesis' in window) {
+          try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = currentLang;
+            utter.rate = 1.02;
+            utter.pitch = 1.08;
+            const voices = window.speechSynthesis.getVoices();
+            const matched = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(currentLang.split('-')[0]));
+            if (matched) utter.voice = matched;
+            utter.onend = finish;
+            utter.onerror = finish;
+            window.speechSynthesis.speak(utter);
+
+            // Safety fallback if TTS hangs in headless/restricted browsers
+            const approxMs = Math.max(1400, Math.min(9000, text.length * 75));
+            fallbackSpeakTimer = setTimeout(() => {
+              if (animState.speaking) finish();
+            }, approxMs + 1500);
+            return;
+          } catch (_) {
+            // Fall through to timer
+          }
+        }
+
+        const duration = Math.max(1500, Math.min(6000, text.length * 70));
+        fallbackSpeakTimer = setTimeout(finish, duration);
+      }
+
+      // =========================================================================
+      // 4. RESPONSE ENGINE (5-LANGUAGE + OPTIONAL GEMINI API)
+      // =========================================================================
+      function getLocalReply(prompt) {
+        const loc = LOCALES[currentLang] || LOCALES['en-US'];
+        const q = prompt.toLowerCase();
+        if (q.includes('yukti') || q.includes('hi') || q.includes('hello') || q.includes('namaste') || q.includes('hola')) {
+          return { text: loc.greetingYukti, action: 'wave' };
+        }
+        if (q.includes('dance') || q.includes('नाच') || q.includes('춤') || q.includes('bailar') || q.includes('ダンス')) {
+          return { text: loc.qa.dance, action: 'dance' };
+        }
+        if (q.includes('walk') || q.includes('चल') || q.includes('걷') || q.includes('camina') || q.includes('歩')) {
+          return { text: loc.qa.walk, action: 'walk' };
+        }
+        if (q.includes('wave') || q.includes('hand') || q.includes('हाथ') || q.includes('손')) {
+          return { text: loc.qa.wave, action: 'wave' };
+        }
+        if (q.includes('who') || q.includes('name') || q.includes('कौन') || q.includes('누구')) {
+          return { text: loc.qa.who, action: 'idle' };
+        }
+        const pool = loc.fallback;
+        return { text: pool[Math.floor(Math.random() * pool.length)], action: 'idle' };
+      }
+
+      async function generateReply(userText) {
+        const loc = LOCALES[currentLang] || LOCALES['en-US'];
+        setExpression('thinking');
+
+        if (geminiApiKey) {
+          try {
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+            const payload = {
+              systemInstruction: {
+                parts: [{ text: `You are ChaoChao, a friendly futuristic 3D AI robot assistant for Yukti. Reply concisely in ${loc.name} (${currentLang}).` }]
+              },
+              contents: [{ role: 'user', parts: [{ text: userText }] }]
+            };
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+              const data = await res.json();
+              const replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+              if (replyText) {
+                appendMessage('bot', replyText);
+                speakText(replyText);
+                return;
+              }
+            }
+          } catch (_) {
+            // Fallback to local engine gracefully
+          }
+        }
+
+        const local = getLocalReply(userText);
+        if (local.action && local.action !== 'idle') setMode(local.action);
+        appendMessage('bot', local.text);
+        speakText(local.text);
+      }
+
+      function triggerAction(action) {
+        const loc = LOCALES[currentLang] || LOCALES['en-US'];
+        if (action === 'greet') {
+          setMode('wave');
+          appendMessage('bot', loc.greetingYukti);
+          showToast('Hi Yukti, I am your ChaoChao!');
+          speakText(loc.greetingYukti, () => setMode('idle'));
+        } else if (action === 'walk') {
+          setMode('walk');
+          appendMessage('bot', loc.walkMsg);
+          speakText(loc.walkMsg);
+        } else if (action === 'wave') {
+          setMode('wave');
+          appendMessage('bot', loc.waveMsg);
+          speakText(loc.waveMsg, () => setMode('idle'));
+        } else if (action === 'dance') {
+          setMode('dance');
+          appendMessage('bot', loc.danceMsg);
+          speakText(loc.danceMsg);
+        } else {
+          setMode('idle');
+          setExpression('happy');
+          appendMessage('bot', loc.idleMsg);
+        }
+      }
+
+      // =========================================================================
+      // 5. UI EVENT BINDINGS (CHAT, MIC, LANGUAGE, SETTINGS, CODE VIEWER)
+      // =========================================================================
+      document.querySelectorAll('.action-btn').forEach((btn) => {
+        btn.addEventListener('click', () => triggerAction(btn.dataset.action));
+      });
+
+      chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = chatInput.value.trim();
+        if (!text) return;
+        chatInput.value = '';
+        appendMessage('user', text);
+        generateReply(text);
+      });
+
+      langSelect.addEventListener('change', () => {
+        currentLang = langSelect.value;
+        const loc = LOCALES[currentLang];
+        showToast(`${loc.name} selected`);
+        appendMessage('bot', loc.greetingYukti);
+        speakText(loc.greetingYukti);
+      });
+
+      toggleChatBtn.addEventListener('click', () => {
+        const hidden = chatLog.classList.toggle('hidden');
+        toggleChatBtn.textContent = hidden ? 'Show Log' : 'Hide Log';
+      });
+
+      // Speech Recognition (Web Speech API)
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      let recognition = null;
+      if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+
+        recognition.onstart = () => {
+          setExpression('listening');
+          micBtn.classList.add('ring-2', 'ring-emerald-400', 'mic-listening');
+          showToast(LOCALES[currentLang].listening);
+        };
+        recognition.onresult = (event) => {
+          const transcript = event.results[0][0].transcript;
+          appendMessage('user', transcript);
+          generateReply(transcript);
+        };
+        recognition.onerror = () => {
+          setExpression('happy');
+          showToast('Mic unavailable — try typing!');
+        };
+        recognition.onend = () => {
+          micBtn.classList.remove('ring-2', 'ring-emerald-400', 'mic-listening');
+          if (animState.expression === 'listening') setExpression('happy');
+        };
+      }
+
+      micBtn.addEventListener('click', () => {
+        if (!recognition) {
+          showToast('SpeechRecognition not supported in this browser.');
+          return;
+        }
+        recognition.lang = currentLang;
+        try {
+          recognition.start();
+        } catch (_) {
+          recognition.stop();
+        }
+      });
+
+      // Settings Drawer
+      document.getElementById('btn-settings').addEventListener('click', () => {
+        codeDrawer.classList.add('hidden');
+        settingsDrawer.classList.toggle('hidden');
+      });
+      document.getElementById('close-settings').addEventListener('click', () => settingsDrawer.classList.add('hidden'));
+      document.getElementById('save-key-btn').addEventListener('click', () => {
+        geminiApiKey = document.getElementById('gemini-key-input').value.trim();
+        settingsDrawer.classList.add('hidden');
+        showToast(geminiApiKey ? 'Gemini API key active for session' : 'Using local smart engine');
+      });
+      document.getElementById('clear-key-btn').addEventListener('click', () => {
+        geminiApiKey = '';
+        document.getElementById('gemini-key-input').value = '';
+        showToast('Gemini API key cleared');
+      });
+
+      // Reset Camera
+      document.getElementById('btn-reset-cam').addEventListener('click', () => {
+        orbit.theta = 0.25;
+        orbit.phi = 1.38;
+        orbit.radius = 5.2;
+        orbit.target.copy(defaultCamTarget);
+        updateCameraFromOrbit();
+        robot.position.set(0, 0, 0);
+        robot.rotation.set(0, 0, 0);
+      });
+
+      // Code Viewer & Exporter
+      const ARCHITECTURE_SUMMARY = `// ChaoChao 3D AI Robot — Core Architecture Snapshot
+// 1. Articulated Hierarchy: pelvis -> torso -> neck -> head + haloGroup
+//    Left/Right Arms: shoulder -> elbow -> hand
+//    Left/Right Legs:  hip -> knee -> ankle (foot)
+// 2. Human-like Gait Cycle:
+//    - Counter-swinging arms (opposite phase to legs)
+//    - Hip sway + vertical COM bob (2x stride frequency)
+//    - Knee flexion during swing phase + ankle pitch compensation
+// 3. Multi-Language Support: en-US, hi-IN, ko-KR, es-ES, ja-JP
+// 4. Greeting: "Hi Yukti, I am your ChaoChao!"
+// 5. Voice & Chat: Web Speech API + optional Gemini API fallback`;
+
+      codeViewer.textContent = ARCHITECTURE_SUMMARY;
+      document.getElementById('btn-code').addEventListener('click', () => {
+        settingsDrawer.classList.add('hidden');
+        codeDrawer.classList.toggle('hidden');
+      });
+      document.getElementById('close-code').addEventListener('click', () => codeDrawer.classList.add('hidden'));
+
+      document.getElementById('copy-code-btn').addEventListener('click', () => {
+        const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const ta = document.createElement('textarea');
+        ta.value = fullHtml;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Full HTML copied to clipboard!');
+        } finally {
+          document.body.removeChild(ta);
+        }
+      });
+
+      document.getElementById('download-code-btn').addEventListener('click', () => {
+        const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'chaochao-robot.html';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Downloaded chaochao-robot.html');
+      });
+
+      // =========================================================================
+      // 6. MAIN RENDER & KINEMATICS LOOP
+      // =========================================================================
+      const clock = new THREE.Clock();
+
+      function lerp(a, b, t) {
+        return a + (b - a) * Math.min(1, Math.max(0, t));
+      }
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+        animState.modeTimer += dt;
+
+        // Ambient grid & particles
+        gridHelper.position.z = (elapsed * 0.45) % 1;
+        particles.rotation.y = elapsed * 0.03;
+
+        // AI Brain Halo rotation & pulse
+        haloOuter.rotation.z = elapsed * 0.9;
+        haloInner.rotation.x = elapsed * 1.3;
+        const haloPulse = 1 + Math.sin(elapsed * (animState.speaking ? 9 : 3.2)) * 0.06;
+        haloGroup.scale.setScalar(haloPulse);
+
+        // Blinking logic
+        animState.blinkTimer -= dt;
+        if (animState.blinkTimer <= 0) {
+          animState.blinkProgress += dt * 9;
+          if (animState.blinkProgress >= Math.PI) {
+            animState.blinkProgress = 0;
+            animState.blinkTimer = 2.2 + Math.random() * 2.8;
+          }
+        }
+        const blinkScale = animState.blinkProgress > 0 ? Math.max(0.08, Math.cos(animState.blinkProgress)) : 1;
+
+        // Eye expressions
+        const targetEyeScaleY = animState.expression === 'happy' ? 1.15 * blinkScale : blinkScale;
+        leftEye.scale.y = lerp(leftEye.scale.y, targetEyeScaleY, dt * 18);
+        rightEye.scale.y = lerp(rightEye.scale.y, targetEyeScaleY, dt * 18);
+
+        // Mouth / Lip-Sync Equalizer
+        if (animState.speaking) {
+          mouthBars.forEach((bar, idx) => {
+            const wave = Math.abs(Math.sin(elapsed * 16 + idx * 1.15));
+            const h = 0.7 + wave * 2.8;
+            bar.scale.y = lerp(bar.scale.y, h, dt * 24);
+            const eqPx = Math.round(4 + wave * 11);
+            if (eqBars[idx]) eqBars[idx].style.height = eqPx + 'px';
+          });
+        } else {
+          mouthBars.forEach((bar) => {
+            bar.scale.y = lerp(bar.scale.y, 0.85, dt * 14);
+          });
+        }
+
+        // Target pose angles
+        let targetPelvisY = 0.96;
+        let targetPelvisRotY = 0;
+        let targetPelvisRotZ = 0;
+        let targetTorsoRotX = 0.03;
+        let targetTorsoRotY = 0;
+        let targetHeadRotX = Math.sin(elapsed * 1.2) * 0.04;
+        let targetHeadRotY = Math.sin(elapsed * 0.7) * 0.08;
+        let targetHeadRotZ = 0;
+
+        let lHipX = 0, lKneeX = 0, lAnkleX = 0;
+        let rHipX = 0, rKneeX = 0, rAnkleX = 0;
+        let lShoulderX = 0, lShoulderZ = 0.12, lElbowX = -0.18;
+        let rShoulderX = 0, rShoulderZ = -0.12, rElbowX = -0.18;
+
+        if (animState.mode === 'walk') {
+          const strideFreq = 5.4;
+          animState.gaitPhase += dt * strideFreq;
+          const p = animState.gaitPhase;
+
+          // Circular gentle patrol so ChaoChao stays in frame
+          const radius = 1.15;
+          const angle = elapsed * 0.42;
+          robot.position.x = Math.cos(angle) * radius - radius;
+          robot.position.z = Math.sin(angle) * radius * 0.55;
+          const dx = -Math.sin(angle) * radius;
+          const dz = Math.cos(angle) * radius * 0.55;
+          robot.rotation.y = Math.atan2(dx, dz);
+
+          // Human-like gait kinematics
+          const bob = Math.abs(Math.sin(p)) * 0.055;
+          targetPelvisY = 0.93 + bob;
+          targetPelvisRotZ = Math.cos(p) * 0.05;
+          targetPelvisRotY = Math.sin(p) * 0.07;
+          targetTorsoRotX = 0.07;
+          targetTorsoRotY = -Math.sin(p) * 0.09;
+          targetHeadRotX = -0.04 + Math.sin(p * 2) * 0.025;
+
+          lHipX = Math.sin(p) * 0.58;
+          lKneeX = Math.max(0, -Math.cos(p + 0.4)) * 0.85;
+          lAnkleX = -lHipX * 0.45 - lKneeX * 0.35;
+
+          rHipX = Math.sin(p + Math.PI) * 0.58;
+          rKneeX = Math.max(0, -Math.cos(p + Math.PI + 0.4)) * 0.85;
+          rAnkleX = -rHipX * 0.45 - rKneeX * 0.35;
+
+          // Counter-swinging arms
+          lShoulderX = -lHipX * 0.72;
+          rShoulderX = -rHipX * 0.72;
+          lElbowX = -0.25 - Math.max(0, lShoulderX) * 0.55;
+          rElbowX = -0.25 - Math.max(0, rShoulderX) * 0.55;
+        } else if (animState.mode === 'wave') {
+          robot.position.x = lerp(robot.position.x, 0, dt * 4);
+          robot.position.z = lerp(robot.position.z, 0, dt * 4);
+          robot.rotation.y = lerp(robot.rotation.y, 0, dt * 5);
+
+          targetPelvisY = 0.96 + Math.sin(elapsed * 3) * 0.02;
+          targetHeadRotZ = Math.sin(elapsed * 5) * 0.08;
+
+          // Right arm waves enthusiastically
+          rShoulderX = -2.35;
+          rShoulderZ = -0.45 + Math.sin(elapsed * 9) * 0.34;
+          rElbowX = -0.65 + Math.cos(elapsed * 9) * 0.25;
+        } else if (animState.mode === 'dance') {
+          robot.position.x = lerp(robot.position.x, 0, dt * 4);
+          robot.position.z = lerp(robot.position.z, 0, dt * 4);
+          const beat = elapsed * 6.5;
+
+          targetPelvisY = 0.92 + Math.abs(Math.sin(beat)) * 0.11;
+          targetPelvisRotY = Math.sin(beat * 0.5) * 0.35;
+          targetPelvisRotZ = Math.cos(beat) * 0.16;
+          targetTorsoRotY = -Math.sin(beat * 0.5) * 0.42;
+          targetHeadRotY = Math.cos(beat * 0.5) * 0.28;
+
+          lShoulderX = -1.1 + Math.sin(beat) * 0.65;
+          lShoulderZ = 0.55 + Math.abs(Math.cos(beat)) * 0.35;
+          lElbowX = -1.05;
+
+          rShoulderX = -1.1 - Math.sin(beat) * 0.65;
+          rShoulderZ = -0.55 - Math.abs(Math.sin(beat)) * 0.35;
+          rElbowX = -1.05;
+
+          lHipX = Math.sin(beat * 0.5) * 0.32;
+          rHipX = -Math.sin(beat * 0.5) * 0.32;
+          lKneeX = 0.35 + Math.abs(Math.sin(beat)) * 0.35;
+          rKneeX = 0.35 + Math.abs(Math.cos(beat)) * 0.35;
+        } else {
+          // Idle breathing & subtle sway
+          robot.position.x = lerp(robot.position.x, 0, dt * 4);
+          robot.position.z = lerp(robot.position.z, 0, dt * 4);
+          robot.rotation.y = lerp(robot.rotation.y, 0, dt * 5);
+
+          targetPelvisY = 0.96 + Math.sin(elapsed * 2.1) * 0.018;
+          targetPelvisRotZ = Math.sin(elapsed * 1.4) * 0.025;
+          lShoulderX = Math.sin(elapsed * 2.1) * 0.05;
+          rShoulderX = -Math.sin(elapsed * 2.1) * 0.05;
+        }
+
+        const s = Math.min(1, dt * 10);
+        pelvis.position.y = lerp(pelvis.position.y, targetPelvisY, s);
+        pelvis.rotation.y = lerp(pelvis.rotation.y, targetPelvisRotY, s);
+        pelvis.rotation.z = lerp(pelvis.rotation.z, targetPelvisRotZ, s);
+
+        torso.rotation.x = lerp(torso.rotation.x, targetTorsoRotX, s);
+        torso.rotation.y = lerp(torso.rotation.y, targetTorsoRotY, s);
+
+        head.rotation.x = lerp(head.rotation.x, targetHeadRotX, s);
+        head.rotation.y = lerp(head.rotation.y, targetHeadRotY, s);
+        head.rotation.z = lerp(head.rotation.z, targetHeadRotZ, s);
+
+        leftArm.shoulder.rotation.x = lerp(leftArm.shoulder.rotation.x, lShoulderX, s);
+        leftArm.shoulder.rotation.z = lerp(leftArm.shoulder.rotation.z, lShoulderZ, s);
+        leftArm.elbow.rotation.x = lerp(leftArm.elbow.rotation.x, lElbowX, s);
+
+        rightArm.shoulder.rotation.x = lerp(rightArm.shoulder.rotation.x, rShoulderX, s);
+        rightArm.shoulder.rotation.z = lerp(rightArm.shoulder.rotation.z, rShoulderZ, s);
+        rightArm.elbow.rotation.x = lerp(rightArm.elbow.rotation.x, rElbowX, s);
+
+        leftLeg.hip.rotation.x = lerp(leftLeg.hip.rotation.x, lHipX, s);
+        leftLeg.knee.rotation.x = lerp(leftLeg.knee.rotation.x, lKneeX, s);
+        leftLeg.ankle.rotation.x = lerp(leftLeg.ankle.rotation.x, lAnkleX, s);
+
+        rightLeg.hip.rotation.x = lerp(rightLeg.hip.rotation.x, rHipX, s);
+        rightLeg.knee.rotation.x = lerp(rightLeg.knee.rotation.x, rKneeX, s);
+        rightLeg.ankle.rotation.x = lerp(rightLeg.ankle.rotation.x, rAnkleX, s);
+
+        // Keep grounded floor shadow synced with robot XZ
+        robotShadow.position.x = robot.position.x;
+        robotShadow.position.z = robot.position.z;
+
+        renderer.render(scene, camera);
+      }
+
+      // Responsive Resize
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // Initial Greeting for Yukti
+      window.addEventListener('load', () => {
+        const greeting = LOCALES['en-US'].greetingYukti;
+        appendMessage('bot', greeting);
+        showToast('Hi Yukti, I am your ChaoChao!');
+        setMode('wave');
+        speakText(greeting, () => setMode('idle'));
+        animate();
+      });
+    })();
+  </script>
+</body>
+</html>
